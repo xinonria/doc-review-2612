@@ -1,0 +1,7 @@
+{
+  "v": 1,
+  "rev": "bcf0fc2abfff",
+  "alg": "PBKDF2-SHA256",
+  "iter": 600000,
+  "salt": "v9ZbQcZgE49BjqRpjboz+g=="
+}

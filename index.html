@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="robots" content="noindex, nofollow, noarchive" />
+  <title>Private Document Review Studio</title>
+  <link rel="stylesheet" href="app.css?v=bcf0fc2abfff" />
+</head>
+<body>
+  <!-- Lock Screen (shown before client-side decryption; zero sensitive metadata) -->
+  <div id="lock-screen" class="lock-screen">
+    <div class="lock-card">
+      <div class="lock-badge">
+        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+          <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+        </svg>
+        <span>END-TO-END ENCRYPTED</span>
+      </div>
+      <h1 class="lock-title">Private Review Studio</h1>
+      <p class="lock-subtitle">文档内容已在本地经 AES-256-GCM 静态加密，请输入访问密钥在浏览器内实时解密。</p>
+
+      <form id="unlock-form" class="lock-form" autocomplete="off">
+        <div class="input-wrap">
+          <input
+            id="passphrase-input"
+            type="password"
+            placeholder="输入访问密钥…"
+            autocomplete="off"
+            spellcheck="false"
+            required
+          />
+          <button type="button" id="toggle-pw-btn" class="icon-btn-subtle" title="显示/隐藏密钥" aria-label="显示或隐藏密钥">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+              <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+              <circle cx="12" cy="12" r="3"></circle>
+            </svg>
+          </button>
+        </div>
+
+        <label class="remember-row">
+          <input type="checkbox" id="remember-device" />
+          <span>在此设备记住密钥（仅存本地浏览器，不上传任何服务器）</span>
+        </label>
+
+        <button type="submit" id="unlock-btn" class="btn-primary lock-submit">
+          <span class="btn-label">解密并打开文档</span>
+          <span class="spinner hidden" id="unlock-spinner"></span>
+        </button>
+
+        <div id="unlock-error" class="lock-error hidden"></div>
+      </form>
+
+      <div class="lock-foot">
+        <span>PBKDF2-SHA256 · 600,000 iter · AES-256-GCM</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main Workspace (hidden until decrypted) -->
+  <div id="app" class="app hidden">
+    <!-- Top Header -->
+    <header class="topbar">
+      <div class="topbar-left">
+        <button id="toggle-left-btn" class="tool-btn" title="切换左侧目录 ( [ )">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+            <line x1="9" y1="3" x2="9" y2="21"></line>
+          </svg>
+        </button>
+        <div class="doc-brand">
+          <span id="doc-title-short" class="doc-title-short"></span>
+          <span id="doc-draft-badge" class="draft-badge"></span>
+        </div>
+        <button id="search-open-btn" class="search-trigger" title="全文搜索 (Ctrl/⌘ + K)">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <circle cx="11" cy="11" r="8"></circle>
+            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+          </svg>
+          <span>搜索全文…</span>
+          <kbd>⌘K</kbd>
+        </button>
+      </div>
+
+      <div class="topbar-center">
+        <span id="autosave-status" class="autosave-pill">已自动保存</span>
+        <button id="progress-pill" class="meta-pill" title="查看排版核验报告与审阅进度"></button>
+      </div>
+
+      <div class="topbar-right">
+        <button id="toggle-gist-btn" class="tool-btn-labeled active" title="显示或隐藏每段上方的大意概括">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <line x1="4" y1="6" x2="20" y2="6"></line>
+            <line x1="4" y1="12" x2="14" y2="12"></line>
+            <line x1="4" y1="18" x2="18" y2="18"></line>
+          </svg>
+          <span>段意概括</span>
+        </button>
+
+        <button id="toggle-pdf-btn" class="tool-btn-labeled" title="分屏对照排版 PDF">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
+            <polyline points="14 2 14 8 20 8"></polyline>
+            <line x1="16" y1="13" x2="8" y2="13"></line>
+            <line x1="16" y1="17" x2="8" y2="17"></line>
+          </svg>
+          <span>对照 PDF</span>
+        </button>
+
+        <div class="tool-group">
+          <button id="font-dec-btn" class="tool-btn" title="缩小字号">A-</button>
+          <button id="font-inc-btn" class="tool-btn" title="放大字号">A+</button>
+        </div>
+
+        <button id="theme-btn" class="tool-btn" title="切换亮色 / 暗色主题">
+          <svg id="theme-icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <circle cx="12" cy="12" r="5"></circle>
+            <line x1="12" y1="1" x2="12" y2="3"></line>
+            <line x1="12" y1="21" x2="12" y2="23"></line>
+            <line x1="4.22" y1="4.22" x2="5.64" y2="5.64"></line>
+            <line x1="18.36" y1="18.36" x2="19.78" y2="19.78"></line>
+            <line x1="1" y1="12" x2="3" y2="12"></line>
+            <line x1="21" y1="12" x2="23" y2="12"></line>
+            <line x1="4.22" y1="19.78" x2="5.64" y2="18.36"></line>
+            <line x1="18.36" y1="5.64" x2="19.78" y2="4.22"></line>
+          </svg>
+        </button>
+
+        <button id="toggle-right-btn" class="tool-btn" title="切换右侧审阅面板 ( ] )">
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <rect x="3" y="3" width="18" height="18" rx="2"></rect>
+            <line x1="15" y1="3" x2="15" y2="21"></line>
+          </svg>
+        </button>
+
+        <button id="lock-btn" class="tool-btn" title="锁定并退出">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
+            <rect x="3" y="11" width="18" height="11" rx="2"></rect>
+            <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+          </svg>
+        </button>
+
+        <button id="export-btn" class="btn-primary export-cta">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
+            <polyline points="7 10 12 15 17 10"></polyline>
+            <line x1="12" y1="15" x2="12" y2="3"></line>
+          </svg>
+          <span>导出修订方案</span>
+          <span id="export-count" class="count-badge">0</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- Workspace Grid -->
+    <div id="workspace" class="workspace">
+      <!-- Left Sidebar: Outline / Figures & Tables -->
+      <aside id="left-rail" class="left-rail">
+        <div class="rail-tabs">
+          <button class="rail-tab active" data-tab="outline">目录</button>
+          <button class="rail-tab" data-tab="assets">图与表</button>
+        </div>
+        <div id="outline-panel" class="rail-body"></div>
+        <div id="assets-panel" class="rail-body hidden"></div>
+      </aside>
+
+      <!-- Center Stage: Document Reader + Optional Split PDF -->
+      <main id="center-stage" class="center-stage">
+        <div id="doc-pane" class="doc-pane">
+          <div id="doc-canvas" class="doc-canvas"></div>
+        </div>
+
+        <div id="split-resizer" class="split-resizer hidden" title="拖动调整分屏宽度"></div>
+
+        <section id="pdf-pane" class="pdf-pane hidden">
+          <div class="pdf-toolbar">
+            <div class="pdf-toolbar-left">
+              <span class="pdf-title">排版成品 PDF 对照</span>
+              <span id="pdf-page-indicator" class="pdf-page-chip">第 1 页</span>
+            </div>
+            <div class="pdf-toolbar-right">
+              <button id="pdf-alert-btn" class="pdf-mini-btn hidden"></button>
+              <button id="pdf-open-tab-btn" class="pdf-mini-btn">新标签打开</button>
+              <button id="pdf-download-btn" class="pdf-mini-btn">下载 PDF</button>
+              <button id="pdf-close-btn" class="pdf-mini-btn" title="关闭分屏">✕</button>
+            </div>
+          </div>
+          <div id="pdf-body" class="pdf-body">
+            <div id="pdf-loading" class="pdf-loading">正在本地解密 PDF…</div>
+            <iframe id="pdf-frame" class="pdf-frame hidden" title="PDF Preview"></iframe>
+          </div>
+        </section>
+      </main>
+
+      <!-- Right Sidebar: Comments, Suggestions & Edits Inspector -->
+      <aside id="right-rail" class="right-rail">
+        <div class="right-header">
+          <div class="right-title-row">
+            <h2>审阅与修订</h2>
+            <button id="add-global-note-btn" class="mini-accent-btn">+ 全局意见</button>
+          </div>
+          <div id="review-stats" class="review-stats"></div>
+          <div class="filter-bar">
+            <div class="seg-group" id="scope-filter">
+              <button class="seg-btn active" data-scope="file">当前文件</button>
+              <button class="seg-btn" data-scope="all">全文</button>
+            </div>
+            <select id="type-filter" class="filter-select" aria-label="按类型筛选">
+              <option value="all">全部类型</option>
+              <option value="comment">仅批注</option>
+              <option value="suggest">仅建议替换</option>
+              <option value="edit">仅手动改</option>
+              <option value="open">仅未解决</option>
+            </select>
+          </div>
+        </div>
+        <div id="inline-composer-slot" class="inline-composer-slot hidden"></div>
+        <div id="review-list" class="review-list"></div>
+      </aside>
+    </div>
+  </div>
+
+  <!-- Text Selection Floating Toolbar -->
+  <div id="selection-toolbar" class="selection-toolbar hidden" role="toolbar">
+    <button id="sel-suggest-btn" class="sel-btn">
+      <span>✏️</span> 原地改写
+    </button>
+    <div class="sel-sep"></div>
+    <button id="sel-comment-btn" class="sel-btn">
+      <span>💬</span> 原地批注
+    </button>
+    <div class="sel-sep"></div>
+    <button id="sel-copy-btn" class="sel-btn" title="复制选中文字">
+      <span>📋</span>
+    </button>
+  </div>
+
+  <!-- Export Action Plan Modal -->
+  <div id="export-backdrop" class="modal-backdrop hidden">
+    <div class="modal-card export-modal" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <div>
+          <h3>导出修订方案给 AI 执行</h3>
+          <p class="modal-sub">包含精准文件路径、行号定位、原文锚点、手动改 Diff 与批注指令，可直接粘贴发给我执行。</p>
+        </div>
+        <button class="modal-close" data-close="export-backdrop">✕</button>
+      </div>
+      <div class="modal-body export-body">
+        <div class="export-options">
+          <label class="check-opt">
+            <input type="checkbox" id="exp-only-open" checked />
+            <span>仅导出未解决项</span>
+          </label>
+          <label class="check-opt">
+            <input type="checkbox" id="exp-include-progress" checked />
+            <span>附带章节审阅进度</span>
+          </label>
+          <div class="export-io-right">
+            <button id="import-json-btn" class="btn-ghost-sm">📂 导入进度 (.json)</button>
+            <input type="file" id="import-json-file" accept=".json" class="hidden" />
+            <button id="export-json-btn" class="btn-ghost-sm">💾 备份进度 (.json)</button>
+          </div>
+        </div>
+        <pre id="export-preview" class="export-preview"></pre>
+      </div>
+      <div class="modal-foot">
+        <span id="export-summary-text" class="foot-hint"></span>
+        <div class="foot-actions">
+          <button id="download-md-btn" class="btn-secondary">⬇️ 下载 .md 方案</button>
+          <button id="copy-plan-btn" class="btn-primary">📋 一键复制修订方案</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Search Modal (Cmd+K) -->
+  <div id="search-backdrop" class="modal-backdrop hidden">
+    <div class="modal-card search-modal" role="dialog" aria-modal="true">
+      <div class="search-input-bar">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+          <circle cx="11" cy="11" r="8"></circle>
+          <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
+        </svg>
+        <input id="search-input" type="text" placeholder="搜索文档任意词句、数字、图表编号或文献…" autocomplete="off" />
+        <kbd>ESC</kbd>
+      </div>
+      <div id="search-results" class="search-results"></div>
+    </div>
+  </div>
+
+  <!-- Report / Meta Modal -->
+  <div id="report-backdrop" class="modal-backdrop hidden">
+    <div class="modal-card report-modal" role="dialog" aria-modal="true">
+      <div class="modal-head">
+        <h3>初稿核验与排版报告</h3>
+        <button class="modal-close" data-close="report-backdrop">✕</button>
+      </div>
+      <div id="report-body" class="modal-body report-body"></div>
+      <div class="modal-foot">
+        <button id="clear-all-btn" class="btn-danger-ghost">清空全部本地批注与修改</button>
+        <button class="btn-primary" data-close="report-backdrop">关闭</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Citation Tooltip Popover -->
+  <div id="cite-popover" class="cite-popover hidden"></div>
+
+  <!-- Lightbox for Zooming Figures -->
+  <div id="lightbox" class="lightbox hidden">
+    <button id="lightbox-close" class="lightbox-close">✕</button>
+    <img id="lightbox-img" alt="Figure preview" />
+    <div id="lightbox-caption" class="lightbox-caption"></div>
+  </div>
+
+  <!-- Toast Notification -->
+  <div id="toast" class="toast hidden"></div>
+
+  <script type="module" src="app.js?v=bcf0fc2abfff"></script>
+</body>
+</html>
